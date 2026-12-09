@@ -329,6 +329,12 @@
     .rp-user-tg { color:#3154d4; font-weight:650; }
     .rp-user-empty { padding:54px 12px; color:#8794a5; text-align:center; }
     .rp-channel-table { min-width:2500px; }
+    .bank-rule { border:1px solid var(--rp-border); border-radius:6px; padding:14px; margin:12px 0; }
+    .bank-rule-head, .bank-range { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    .bank-rule-head .rp-input { flex:1; min-width:130px; }
+    .bank-range { margin:8px 0; }
+    .bank-range input { width:138px; max-width:100%; }
+    .bank-rule-empty { font-size:13px; color:#475569; }
     .rp-channel-table th, .rp-channel-table td { min-width:112px; white-space:nowrap; }
     .rp-channel-table th:first-child, .rp-channel-table td:first-child { min-width:58px; width:58px; }
     .rp-channel-table th:nth-child(2), .rp-channel-table td:nth-child(2) { min-width:190px; }
@@ -433,6 +439,7 @@
         {id:2, name:'RummyX', code:'rummyx', balance:'0', locked:'0', collectionAutoRise:false, collectionRouting:true, payoutRouting:false, whiteEnabled:true, failureReturn:true, fee:'0% + 0% + 0', status:'启用'}
       ];
       let channelFilters = {name:'', bankDisabled:'', status:''};
+      const bankSupportRules = [{code:'AIRP', name:'AIRP', withdrawalEnabled:false, bindingEnabled:false}];
       const channelRows = [
         {id:1, name:'AIPay(Super777)', code:'AIPay', accountNo:'1740', type:'代收', currency:'INR', min:'100', max:'50000', fee:'3%', fixedFee:'600', merchantId:'45', status:'启用', fieldJson:{id:1,name:'AIPay(Super777)',account_no:'1740',account_key:'已配置',account_secret:'******',account_public:'',type:0,pay_channel:'AIPay',is_base:0,is_upi:1,min_amt:100,max_amt:50000,order_value:6,is_safe:1,is_open_white:0,paid_cnt:0,paid_amt:0,weight:null,create_time:'2025-07-26 22:37:43',deleted:0,update_time:'2025-07-30 21:14:35',balance:null,lock_balance:null,pay_type:1,bank_id:null,account_type:null,aadhaar:'已配置',merchant_id:45,clabe:null,withdraw_url:null,web_domain:'已配置',proxy_host:null,proxy_port:null,fee_rate:0.03,fee_fix:600,fee_rule:null,currency:'INR',middle_amt:0,amount_base:0,channel_label:'AIPay(Super777)',channel_describe:null,withdraw_bank_check:0}},
         {id:2, name:'VamPay(Eco)', code:'VamPay', accountNo:'1717', type:'代收', currency:'INR', min:'100', max:'50000', fee:'3%', fixedFee:'600', merchantId:'45', status:'启用', fieldJson:{id:2,name:'VamPay(Eco)',account_no:'1717',account_key:'已配置',account_secret:'******',account_public:'',type:0,pay_channel:'VamPay',is_base:0,is_upi:1,min_amt:100,max_amt:50000,order_value:7,is_safe:1,is_open_white:0,paid_cnt:0,paid_amt:0,weight:null,create_time:'2025-07-26 22:37:43',deleted:0,update_time:'2025-07-30 21:14:35',balance:null,lock_balance:null,pay_type:1,bank_id:null,account_type:null,aadhaar:'已配置',merchant_id:45,clabe:null,withdraw_url:null,web_domain:'已配置',proxy_host:null,proxy_port:null,fee_rate:0.03,fee_fix:600,fee_rule:null,currency:'INR',middle_amt:0,amount_base:0,channel_label:'VamPay(Eco)',channel_describe:null,withdraw_bank_check:0}},
@@ -441,7 +448,14 @@
         {id:5, name:'IcesPay', code:'IcesPay', accountNo:'1760', type:'代收', currency:'INR', min:'100', max:'50000', fee:'3%', fixedFee:'600', merchantId:'45', status:'启用', fieldJson:{id:5,name:'IcesPay',account_no:'1760',account_key:'已配置',account_secret:'******',account_public:'',type:0,pay_channel:'IcesPay',is_base:0,is_upi:1,min_amt:100,max_amt:50000,order_value:10,is_safe:1,is_open_white:0,paid_cnt:0,paid_amt:0,weight:null,create_time:'2025-07-26 22:37:43',deleted:0,update_time:'2025-07-30 21:14:35',balance:null,lock_balance:null,pay_type:1,bank_id:null,account_type:null,aadhaar:'已配置',merchant_id:45,clabe:null,withdraw_url:null,web_domain:'已配置',proxy_host:null,proxy_port:null,fee_rate:0.03,fee_fix:600,fee_rule:null,currency:'INR',middle_amt:0,amount_base:0,channel_label:'IcesPay',channel_describe:null,withdraw_bank_check:0}},
         {id:6, name:'MahaPay', code:'MahaPay', accountNo:'1770', type:'代收', currency:'INR', min:'100', max:'50000', fee:'3%', fixedFee:'600', merchantId:'45', status:'停用', fieldJson:{id:6,name:'MahaPay',account_no:'1770',account_key:'已配置',account_secret:'******',account_public:'',type:0,pay_channel:'MahaPay',is_base:0,is_upi:1,min_amt:100,max_amt:50000,order_value:11,is_safe:1,is_open_white:0,paid_cnt:0,paid_amt:0,weight:null,create_time:'2025-07-26 22:37:43',deleted:0,update_time:'2025-07-30 21:14:35',balance:null,lock_balance:null,pay_type:1,bank_id:null,account_type:null,aadhaar:'已配置',merchant_id:45,clabe:null,withdraw_url:null,web_domain:'已配置',proxy_host:null,proxy_port:null,fee_rate:0.03,fee_fix:600,fee_rule:null,currency:'INR',middle_amt:0,amount_base:0,channel_label:'MahaPay',channel_describe:null,withdraw_bank_check:0}}
       ];
-      channelRows.forEach(row => { row.bankDisabled = Boolean(row.fieldJson?.withdraw_bank_check); row.disabledIfsc = ''; });
+      channelRows.forEach(row => {
+        row.bankDisabled = Boolean(row.fieldJson.withdraw_bank_check);
+        const prefixes = row.fieldJson.disabled_ifsc || '';
+        row.bankRules = prefixes ? [{prefixes, ranges:[]}] : [];
+      });
+      // Example configuration for the first prototype channel.
+      channelRows[0].bankDisabled = true;
+      channelRows[0].bankRules = [{prefixes:'AIRP', ranges:[[0, 100], [110, 200]]}];
       const data = {
         collection: [
           {id:1, enabled:true, merchant:'india02', lower:'0', upper:'5000', minutes:'10', records:'10000', uplift:'3', channels:[{name:'UPI-01', weight:'100', upper:'100'}]},
@@ -956,30 +970,144 @@
       }
       function renderChannelManagement() {
         const rows = channelRows.filter(row => (!channelFilters.name || row.name.toLowerCase().includes(channelFilters.name.toLowerCase())) && (!channelFilters.bankDisabled || (channelFilters.bankDisabled === 'on' ? row.bankDisabled : !row.bankDisabled)) && (!channelFilters.status || row.status === channelFilters.status));
-        const businessColumns = ['序号','通道名称','通道编码','账号编号','类型','币种','UPI','最小金额','最大金额','中间金额','金额基数','排序','费率','固定费','基础通道','安全通道','白名单','商户ID','通道标签','通道描述','是否开启银行禁用','禁用IFSC','状态','操作'];
+        const businessColumns = ['序号','通道名称','通道编码','账号编号','类型','币种','UPI','最小金额','最大金额','中间金额','金额基数','排序','费率','固定费','基础通道','安全通道','白名单','商户ID','通道标签','通道描述','是否开启银行禁用','禁用IFSC / 订单金额区间','状态','操作'];
         const value = (row, field) => { const result = field.split('.').reduce((target, key) => target == null ? undefined : target[key], row); return result === '' || result === null || result === undefined ? '—' : escapeHtml(result); };
         const binary = enabled => enabled ? '是' : '否';
-        const body = rows.length ? rows.map((row, index) => `<tr><td>${index + 1}</td><td>${value(row,'name')}</td><td>${value(row,'code')}</td><td>${value(row,'accountNo')}</td><td>${value(row,'type')}</td><td>${value(row,'currency')}</td><td>${binary(row.fieldJson.is_upi)}</td><td>${value(row,'min')}</td><td>${value(row,'max')}</td><td>${value(row,'fieldJson.middle_amt')}</td><td>${value(row,'fieldJson.amount_base')}</td><td>${value(row,'fieldJson.order_value')}</td><td>${value(row,'fee')}</td><td>${value(row,'fixedFee')}</td><td>${binary(row.fieldJson.is_base)}</td><td>${binary(row.fieldJson.is_safe)}</td><td>${binary(row.fieldJson.is_open_white)}</td><td>${value(row,'merchantId')}</td><td>${value(row,'fieldJson.channel_label')}</td><td title="${value(row,'fieldJson.channel_describe')}">${value(row,'fieldJson.channel_describe')}</td><td>${binary(row.bankDisabled)}</td><td>${row.disabledIfsc ? escapeHtml(row.disabledIfsc) : '—'}</td><td><span class="rp-status ${row.status === '启用' ? 'on' : 'off'}">${value(row,'status')}</span></td><td><button type="button" class="rp-link" data-action="channel-bank-disable" data-id="${row.id}">编辑银行禁用</button></td></tr>`).join('') : `<tr class="rp-empty"><td colspan="${businessColumns.length}">暂无符合条件的通道</td></tr>`;
-        page.innerHTML = `<div class="rp-heading"><div><h1>通道管理</h1></div></div>
+        const body = rows.length ? rows.map((row, index) => `<tr><td>${index + 1}</td><td>${value(row,'name')}</td><td>${value(row,'code')}</td><td>${value(row,'accountNo')}</td><td>${value(row,'type')}</td><td>${value(row,'currency')}</td><td>${binary(row.fieldJson.is_upi)}</td><td>${value(row,'min')}</td><td>${value(row,'max')}</td><td>${value(row,'fieldJson.middle_amt')}</td><td>${value(row,'fieldJson.amount_base')}</td><td>${value(row,'fieldJson.order_value')}</td><td>${value(row,'fee')}</td><td>${value(row,'fixedFee')}</td><td>${binary(row.fieldJson.is_base)}</td><td>${binary(row.fieldJson.is_safe)}</td><td>${binary(row.fieldJson.is_open_white)}</td><td>${value(row,'merchantId')}</td><td>${value(row,'fieldJson.channel_label')}</td><td title="${value(row,'fieldJson.channel_describe')}">${value(row,'fieldJson.channel_describe')}</td><td>${binary(row.bankDisabled)}</td><td>${row.bankRules.map(rule => escapeHtml(formatBankRule(rule))).join('<br>') || '—'}</td><td><span class="rp-status ${row.status === '启用' ? 'on' : 'off'}">${value(row,'status')}</span></td><td><button type="button" class="rp-link" data-action="channel-bank-disable" data-id="${row.id}">编辑银行禁用</button></td></tr>`).join('') : `<tr class="rp-empty"><td colspan="${businessColumns.length}">暂无符合条件的通道</td></tr>`;
+        page.innerHTML = `<div class="rp-heading"><div><h1>通道管理</h1></div><div class="rp-actions"><button type="button" class="rp-btn secondary" data-action="bank-support-config">银行限制配置</button></div></div>
           <div class="rp-filter"><div class="rp-field small"><label>通道名称</label><input class="rp-input" id="rp-channel-name" value="${escapeHtml(channelFilters.name)}" placeholder="请输入通道名称"></div><div class="rp-field small"><label>是否开启银行禁用</label><select class="rp-select" id="rp-channel-bank-disabled"><option value="">全部</option><option value="on" ${channelFilters.bankDisabled === 'on' ? 'selected' : ''}>已开启</option><option value="off" ${channelFilters.bankDisabled === 'off' ? 'selected' : ''}>未开启</option></select></div><div class="rp-field small"><label>状态</label><select class="rp-select" id="rp-channel-status"><option value="">全部状态</option><option value="启用" ${channelFilters.status === '启用' ? 'selected' : ''}>启用</option><option value="停用" ${channelFilters.status === '停用' ? 'selected' : ''}>停用</option></select></div><button type="button" class="rp-btn" data-action="channel-query">查询</button><button type="button" class="rp-btn secondary" data-action="channel-reset">重置</button></div>
           <div class="rp-table-wrap"><table class="rp-table rp-channel-table"><thead><tr>${businessColumns.map(column => `<th>${column}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
           <div class="rp-footer"><div class="rp-page"><span>100条/页</span><button type="button">‹</button><button type="button" class="current">1</button><button type="button">›</button></div></div>`;
       }
+      function formatBankRule(rule) {
+        const amounts = rule.ranges.map(([min, max]) => `[${min}, ${max}]`).join('、');
+        return `${rule.prefixes} · ${amounts || '全部金额'}`;
+      }
+      function openBankSupportConfig() {
+        const rule = bankSupportRules.find(item => item.code === 'AIRP');
+        if (!rule) return;
+        overlay.innerHTML = `<div class="rp-mask" data-tg-close><section class="rp-modal rp-routing-modal" role="dialog" aria-modal="true" aria-labelledby="bank-support-title"><header class="rp-modal-head"><h2 id="bank-support-title">银行限制配置</h2><button class="rp-close" type="button" aria-label="关闭" data-tg-close>×</button></header><form id="bank-support-form"><div class="rp-modal-body"><div class="rp-routing-fields"><div class="rp-field"><label>银行编码</label><input class="rp-input" value="${escapeHtml(rule.code)}" disabled></div><div class="rp-field"><label>银行名称</label><input class="rp-input" value="${escapeHtml(rule.name)}" disabled></div><div class="rp-field"><label>支持提现</label><button type="button" class="rp-switch ${rule.withdrawalEnabled ? 'on' : ''}" data-bank-flag="withdrawalEnabled" aria-label="${rule.withdrawalEnabled ? '已开启' : '未开启'}" aria-pressed="${rule.withdrawalEnabled}"></button></div><div class="rp-field"><label>允许绑定</label><button type="button" class="rp-switch ${rule.bindingEnabled ? 'on' : ''}" data-bank-flag="bindingEnabled" aria-label="${rule.bindingEnabled ? '已开启' : '未开启'}" aria-pressed="${rule.bindingEnabled}"></button></div></div></div><footer class="rp-modal-foot"><button type="button" class="rp-btn secondary" data-tg-close>取消</button><button type="submit" class="rp-btn">保存</button></footer></form></section></div>`;
+        const draft = {...rule};
+        overlay.querySelectorAll('[data-bank-flag]').forEach(button => button.addEventListener('click', () => { const key = button.dataset.bankFlag; draft[key] = !draft[key]; button.classList.toggle('on', draft[key]); button.setAttribute('aria-pressed', String(draft[key])); button.setAttribute('aria-label', draft[key] ? '已开启' : '未开启'); }));
+        document.getElementById('bank-support-form').addEventListener('submit', event => { event.preventDefault(); Object.assign(rule, draft); overlay.innerHTML = ''; renderChannelManagement(); showToast('银行限制配置已保存（本地原型）'); });
+      }
       function openChannelBankDisable(id) {
         const row = channelRows.find(item => item.id === id);
         if (!row) return;
-        overlay.innerHTML = `<div class="rp-mask" data-tg-close><section class="rp-modal rp-routing-modal" role="dialog" aria-modal="true" aria-labelledby="channel-bank-disable-title"><header class="rp-modal-head"><h2 id="channel-bank-disable-title">编辑银行禁用</h2><button class="rp-close" type="button" aria-label="关闭" data-tg-close>×</button></header><form id="channel-bank-disable-form"><div class="rp-modal-body"><div class="rp-routing-fields"><div class="rp-field"><label class="rp-required" for="channel-bank-toggle">银行禁用功能</label><div><button type="button" id="channel-bank-toggle" class="rp-switch ${row.bankDisabled ? 'on' : ''}" aria-label="${row.bankDisabled ? '已开启' : '未开启'}" aria-pressed="${row.bankDisabled}"></button><input type="hidden" id="channel-bank-disabled" name="bankDisabled" value="${row.bankDisabled ? '1' : '0'}"><span class="rp-switch-label">${row.bankDisabled ? '开启' : '关闭'}</span></div></div><div class="rp-field full"><label for="channel-disabled-ifsc">禁用 IFSC 前四位</label><input class="rp-input" id="channel-disabled-ifsc" name="disabledIfsc" value="${escapeHtml(row.disabledIfsc)}" placeholder="例如：1234;2345"><div class="tg-rule-note">请输入 4 位数字，多个值使用英文分号 ; 分隔。</div><div class="rp-error" data-channel-bank-error>请输入正确的 IFSC 前四位格式</div></div></div></div><footer class="rp-modal-foot"><button type="button" class="rp-btn secondary" data-tg-close>取消</button><button type="submit" class="rp-btn">保存</button></footer></form></section></div>`;
-        const toggle = document.getElementById('channel-bank-toggle'), hidden = document.getElementById('channel-bank-disabled'), label = toggle.nextElementSibling.nextElementSibling;
-        toggle.addEventListener('click', () => { const enabled = hidden.value !== '1'; hidden.value = enabled ? '1' : '0'; toggle.classList.toggle('on', enabled); toggle.setAttribute('aria-pressed', String(enabled)); toggle.setAttribute('aria-label', enabled ? '已开启' : '未开启'); label.textContent = enabled ? '开启' : '关闭'; });
-        document.getElementById('channel-bank-disable-form').addEventListener('submit', event => {
+        overlay.innerHTML = `<div class="rp-mask" data-tg-close><section class="rp-modal rp-routing-modal" role="dialog" aria-modal="true" aria-labelledby="channel-bank-title">
+          <header class="rp-modal-head"><h2 id="channel-bank-title">编辑银行禁用</h2><button type="button" class="rp-close" aria-label="关闭" data-tg-close>×</button></header>
+          <form id="channel-bank-disable-form" novalidate><div class="rp-modal-body">
+            <div class="bank-rule-head"><label for="bank-enabled">银行禁用功能</label><button type="button" id="bank-enabled" class="rp-switch" role="switch" aria-labelledby="bank-state"></button><span id="bank-state"></span></div>
+            <div data-bank-list></div><button type="button" class="rp-btn secondary" data-add-bank>添加银行</button>
+            <p class="rp-error" role="alert" data-error></p>
+          </div><footer class="rp-modal-foot"><button type="button" class="rp-btn secondary" data-tg-close>取消</button><button class="rp-btn" type="submit">保存</button></footer></form>
+        </section></div>`;
+        const form = overlay.querySelector('form');
+        const list = form.querySelector('[data-bank-list]');
+        const error = form.querySelector('[data-error]');
+        let enabled = row.bankDisabled;
+
+        function renderSwitch() {
+          const toggle = form.querySelector('#bank-enabled');
+          toggle.classList.toggle('on', enabled);
+          toggle.setAttribute('aria-checked', String(enabled));
+          form.querySelector('#bank-state').textContent = enabled ? '开启' : '关闭';
+        }
+        function addRange(group, min = '', max = '') {
+          group.querySelector('[data-ranges]').insertAdjacentHTML('beforeend', `<div class="bank-range">
+            <input class="rp-input" aria-label="最低金额（含）" placeholder="最低金额（含）" inputmode="decimal" value="${escapeHtml(min)}">
+            <span>至</span><input class="rp-input" aria-label="最高金额（含）" placeholder="最高金额（含）" inputmode="decimal" value="${escapeHtml(max)}">
+            <button type="button" class="rp-link" data-remove-range>移除区间</button></div>`);
+          group.querySelector('.bank-rule-empty').hidden = true;
+        }
+        function addBank(rule = {prefixes:'', ranges:[]}) {
+          const group = document.createElement('section');
+          group.className = 'bank-rule';
+          group.innerHTML = `<div class="bank-rule-head"><label>禁用 IFSC 前四位</label>
+            <input class="rp-input" aria-label="禁用 IFSC 前四位" placeholder="如 AIRP，多个用英文分号隔开" value="${escapeHtml(rule.prefixes)}" data-prefixes>
+            <button type="button" class="rp-link" data-remove-bank>移除银行</button></div>
+            <h3>禁止创建订单的金额区间（${escapeHtml(row.currency)}）</h3>
+            <div data-ranges></div><p class="bank-rule-empty">未设区间，限制全部金额。</p>
+            <button type="button" class="rp-link" data-add-range>添加区间</button>`;
+          rule.ranges.forEach(([min, max]) => addRange(group, min, max));
+          list.appendChild(group);
+          return group;
+        }
+        function amountValue(input) {
+          const raw = input.value.trim();
+          return /^\d+(?:\.\d{1,2})?$/.test(raw) && Number.isSafeInteger(Math.round(Number(raw) * 100)) ? Number(raw) : NaN;
+        }
+        function readRules() {
+          const rules = [];
+          const seen = new Set();
+          function invalid(input, message) {
+            error.textContent = message;
+            error.classList.add('show');
+            input.focus();
+            return null;
+          }
+          for (const group of list.children) {
+            const field = group.querySelector('[data-prefixes]');
+            const prefixes = [...new Set(field.value.trim().toUpperCase().split(';'))];
+            const ranges = [];
+            if (!field.value.trim() && !group.querySelector('.bank-range')) continue;
+            if (prefixes.some(code => !/^[A-Z0-9]{4}$/.test(code))) {
+              return invalid(field, 'IFSC 前四位请输入 4 位字母或数字，多个银行用英文分号分隔。');
+            }
+            if (prefixes.some(code => seen.has(code))) return invalid(field, '该银行已配置，请在同一银行下添加区间。');
+            prefixes.forEach(code => seen.add(code));
+            for (const range of group.querySelectorAll('.bank-range')) {
+              const [low, high] = range.querySelectorAll('input');
+              const min = amountValue(low), max = amountValue(high);
+              if (!Number.isFinite(min) || !Number.isFinite(max)) {
+                return invalid(Number.isFinite(min) ? high : low, '请填写完整的非负金额，最多两位小数。');
+              }
+              if (min > max) return invalid(high, '最高金额不能小于最低金额。');
+              ranges.push([min, max]);
+            }
+            rules.push({prefixes:prefixes.join(';'), ranges});
+          }
+          return rules;
+        }
+        function clearFeedback() {
+          error.classList.remove('show');
+        }
+        renderSwitch();
+        row.bankRules.forEach(addBank);
+        if (!list.children.length) addBank();
+        form.addEventListener('input', clearFeedback);
+        form.addEventListener('click', event => {
+          const button = event.target.closest('button');
+          if (!button) return;
+          clearFeedback();
+          const group = button.closest('.bank-rule');
+          if (button.id === 'bank-enabled') {
+            enabled = !enabled;
+            renderSwitch();
+          } else if (button.hasAttribute('data-add-bank')) {
+            addBank().querySelector('input').focus();
+          } else if (button.hasAttribute('data-remove-bank')) {
+            group.remove();
+          } else if (button.hasAttribute('data-add-range')) {
+            addRange(group);
+            group.querySelector('.bank-range:last-child input').focus();
+          } else if (button.hasAttribute('data-remove-range')) {
+            button.closest('.bank-range').remove();
+            group.querySelector('.bank-rule-empty').hidden = Boolean(group.querySelector('.bank-range'));
+          }
+        });
+        form.addEventListener('submit', event => {
           event.preventDefault();
-          const form = new FormData(event.target), raw = String(form.get('disabledIfsc') || '').trim(), error = event.target.querySelector('[data-channel-bank-error]');
-          if (raw && !/^\d{4}(;\d{4})*$/.test(raw)) { error.classList.add('show'); return; }
-          const disabledIfsc = [...new Set(raw ? raw.split(';') : [])].join(';');
-          row.bankDisabled = form.get('bankDisabled') === '1';
-          row.disabledIfsc = disabledIfsc;
-          if (row.fieldJson) { row.fieldJson.withdraw_bank_check = row.bankDisabled ? 1 : 0; row.fieldJson.disabled_ifsc = disabledIfsc; }
-          overlay.innerHTML = ''; renderChannelManagement(); showToast('银行禁用配置已保存（本地原型）');
+          const rules = readRules();
+          if (!rules) return;
+          row.bankRules = rules;
+          row.bankDisabled = enabled;
+          row.fieldJson.withdraw_bank_check = enabled ? 1 : 0;
+          row.fieldJson.disabled_ifsc = rules.map(rule => rule.prefixes).join(';');
+          row.fieldJson.disabled_ifsc_rules = rules;
+          overlay.innerHTML = '';
+          renderChannelManagement();
+          showToast('银行禁用配置已保存（本地原型）');
         });
       }
       function renderUsers() {
@@ -1036,6 +1164,7 @@
         if (current !== 'channel') return;
         const target = event.target.closest('[data-action]');
         if (!target) return;
+        if (target.dataset.action === 'bank-support-config') return openBankSupportConfig();
         if (target.dataset.action === 'channel-bank-disable') return openChannelBankDisable(Number(target.dataset.id));
         if (target.dataset.action === 'channel-query') { channelFilters = {name:document.getElementById('rp-channel-name').value.trim(), bankDisabled:document.getElementById('rp-channel-bank-disabled').value, status:document.getElementById('rp-channel-status').value}; return renderChannelManagement(); }
         if (target.dataset.action === 'channel-reset') { channelFilters = {name:'', bankDisabled:'', status:''}; return renderChannelManagement(); }
@@ -1100,7 +1229,7 @@
       });
       root.addEventListener('keydown', event => { const title = event.target.closest('[data-nav-toggle]'); if (title && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); title.click(); } });
       document.addEventListener('keydown', event => { if (event.key === 'Escape' && overlay.querySelector('[data-tg-close]')) overlay.innerHTML=''; });
-      setCurrent('home');
+      setCurrent(location.hash === '#channel' ? 'channel' : 'home');
     })();
   </script>
 </div>
