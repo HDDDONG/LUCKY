@@ -24,21 +24,50 @@ function save() {
   try { sessionStorage.setItem(sessionKey, JSON.stringify(db)); }
   catch { /* 在禁用本地存储的浏览器中仍可切换菜单 */ }
 }
-// 旧会话按包复制过标签。按名称保留最小 ID，只改关联引用，保留各包的位置配置。
-function mergeGlobalLabels(){
-  const byName=new Map(), redirects=new Map();
-  let changed=false;
-  for(const label of [...db.labels].sort((a,b)=>a.id-b.id)){
-    if('pkg' in label){delete label.pkg;changed=true;}
-    const key=lower(label.name);
-    if(byName.has(key))redirects.set(String(label.id),byName.get(key).id);
-    else byName.set(key,label);
+// 旧版原型把各包标签合并到一组。只在读到旧会话时拆分，不重置用户修改或其他表。
+function restorePackageLabels(){
+  if(db.labels.every(r=>r.pkg) && db.labelLinks.every(r=>r.pkg!=='all' && packageIds(r.pkg).length===1))return false;
+  const oldLabels=db.labels;
+  const labels=oldLabels.filter(r=>r.pkg);
+  const scoped=new Map();
+  const key=(pkg,id)=>pkg+'/'+id;
+  let nextLabel=Math.max(32,...oldLabels.map(r=>r.id));
+  function resolve(pkg,source,originalId){
+    const k=key(pkg,source.id);
+    if(scoped.has(k))return scoped.get(k);
+    let label=labels.find(r=>r.pkg===pkg && lower(r.name)===lower(source.name));
+    if(!label){
+      const id=originalId&&!byId(labels,originalId)?originalId:++nextLabel;
+      label={...source,pkg,id};
+      labels.push(label);
+    }
+    scoped.set(k,label.id);
+    return label.id;
   }
-  if(!redirects.size)return changed;
-  db.labels=[...byName.values()];
-  for(const link of db.labelLinks){
-    link.labelId=redirects.get(String(link.labelId))??link.labelId;
+  for(const row of oldLabels){
+    if(row.pkg)continue;
+    // 全局标签 1–6 由原 101 包保留，其他包沿用合并前的标签主键。
+    resolve('101',row,row.id);
+    if(row.id>=1 && row.id<=labelNames.length){
+      for(const [pkg,start,count] of labelGroups){
+        if(row.id<=count)resolve(pkg,row,start+row.id-1);
+      }
+    }
   }
+  const known=packages();
+  let nextLink=Math.max(0,...db.labelLinks.map(r=>r.id));
+  db.labelLinks=db.labelLinks.flatMap(link=>{
+    const source=byId(oldLabels,link.labelId);
+    const scope=link.pkg==='all'?known:unique(packageIds(link.pkg));
+    // 直连游戏只在游戏所属包可用。入口按旧范围逐包保留展示位置。
+    const direct=link.type==='游戏'||(!link.type&&link.gameId!=null&&link.entryId==null);
+    const game=direct?byId(db.games,link.typeValue??link.gameId):null;
+    // 无法匹配的旧直连仅保留原范围内的一条待修正记录，不向其他包增加展示。
+    const targets=direct?[game&&scope.includes(game.pkg)?game.pkg:scope[0]]:scope;
+    return targets.map((pkg,i)=>({...link,id:i?++nextLink:link.id,pkg,
+      labelId:source?resolve(pkg,source):link.labelId}));
+  });
+  db.labels=labels.sort((a,b)=>a.id-b.id);
   return true;
 }
 function stamp() {
@@ -63,7 +92,7 @@ function gameStatus(g) {
   return g.status === '内测' ? '内测' : g.enabled === false ? '无效' : '有效';
 }
 const isPlacement=kind=>kind==='labelLinks'||kind==='categoryLinks';
-// 标签和分类关联的包范围兼容已有单个包 ID。all 覆盖所有包，具体包按完整 ID 匹配。
+// 标签关联只存一个包。分类关联还支持多个包和 all。
 const packageIds=scope=>String(scope||'').split(',').filter(Boolean);
 const matchesPackage=(scope,id)=>scope==='all'||packageIds(scope).includes(String(id));
 const showSourcePackage=scope=>!scope||scope==='all'||String(scope).includes(',');
@@ -277,13 +306,16 @@ function wireGamePrefix(form){
 function wirePlacement(form,kind){
   const {pkg,type,typeValue,prefix}=form.elements;
   const targetHost=form.querySelector('[data-target-picker]');
+  const single=kind==='labelLinks';
   function renderPackages(){
+    const choices=packages().map(value=>({value,label:value}));
+    const placeholder=single?'请选择包ID':'请选择包ID（可多选）';
     const input=mountPicker(form.querySelector('[data-link-packages]'),{
-      options:[{value:'all',label:'全部'},...packages().map(value=>({value,label:value}))],
-      multi:true,exclusive:'all',value:packageIds(pkg.value),
-      placeholder:'请选择包ID（可多选）',emptyText:'未找到匹配的包',
+      options:single?choices:[{value:'all',label:'全部'},...choices],
+      multi:!single,exclusive:'all',value:single?pkg.value:packageIds(pkg.value),
+      placeholder,emptyText:'未找到匹配的包',
       onChange:ids=>{
-        pkg.value=ids.join(',');
+        pkg.value=single?ids:ids.join(',');
         validate();
         pkg.dispatchEvent(new Event('change'));
       }
@@ -291,7 +323,7 @@ function wirePlacement(form,kind){
     input.id='gm-pkg';
     input.setAttribute('aria-required','true');
     function validate(){
-      input.placeholder=pkg.value?'':'请选择包ID（可多选）';
+      input.placeholder=pkg.value?'':placeholder;
       input.setCustomValidity(pkg.value?'':'请选择包ID');
     }
     validate();
@@ -341,24 +373,36 @@ function wirePlacement(form,kind){
     typeValue.value='';
     renderTargets();
   };
-  // 标签和分类全局共用，切换包时只重新筛选直连游戏。
-  if(kind==='labelLinks'){
-    const dependent=form.elements.labelId;
+  // 标签按包区分，同名标签仍使用各自的主键。分类继续全局共用。
+  const dependent=form.elements.labelId;
+  function renderLabels(){
+    const selected=byId(db.labels,dependent.value);
+    const keep=selected?.pkg===pkg.value?dependent.value:'';
+    dependent.innerHTML=optionHtml(labelOptions(pkg.value),keep,'请选择标签ID');
+    const input=mountPicker(dependent.nextElementSibling,{
+      options:Array.from(dependent.options).filter(o=>o.value).map(o=>({value:o.value,label:o.text})),
+      value:dependent.value,placeholder:'请选择标签ID',emptyText:'未找到匹配的标签',clearOnSearch:true,
+      onChange:id=>{
+        dependent.value=id;
+        if(id)choosePackage(byId(db.labels,id));
+      }
+    });
+    input.id='gm-labelId';
+    input.required=true;
+  }
+  if(single){
     const host=document.createElement('div');
     host.setAttribute('aria-label','标签ID');
     dependent.after(host);
     dependent.hidden=true;
     dependent.required=false;
     dependent.removeAttribute('id');
-    const input=mountPicker(host,{
-      options:Array.from(dependent.options).filter(o=>o.value).map(o=>({value:o.value,label:o.text})),
-      value:dependent.value,placeholder:'请选择标签ID',emptyText:'未找到匹配的标签',
-      onChange:id=>{dependent.value=id;}
-    });
-    input.id='gm-labelId';
-    input.required=true;
+    renderLabels();
   }
-  pkg.onchange=()=>{if(type.value==='游戏')renderTargets();};
+  pkg.onchange=()=>{
+    if(single)renderLabels();
+    if(type.value==='游戏')renderTargets();
+  };
   if(prefix)prefix.onchange=renderTargets;
   renderTargets();
 }
@@ -406,8 +450,9 @@ function optionHtml(options,value,placeholder='全部') {
 }
 const packages = () => unique([
   ...[...db.labelLinks,...db.categoryLinks].flatMap(r=>r.pkg==='all'?[]:packageIds(r.pkg)),
+  ...db.labels.map(r=>r.pkg),
   ...db.games.map(r=>r.pkg),
-  ...db.providerRouting.frames.flatMap(f=>f.packages)
+  ...(db.providerRouting?.frames||[]).flatMap(f=>f.packages)
 ]).sort((a,b)=>a-b);
 const prefixes = () => unique(db.games.map(g=>g.name.slice(0,1).toUpperCase())).sort();
 const formValues = form => Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
@@ -438,6 +483,9 @@ function previewImage(root,r,key) {
   root.append(dialog);dialog.showModal();
 }
 
+const labelNames = ['Hot', 'Casino', 'Slots', 'Sports', 'Games', 'Fishing'];
+// 包 ID、原始标签起始 ID、标签数。
+const labelGroups = [['101',1,6],['120',14,1],['9100016',15,6],['9161001',21,6],['401',27,6]];
 const labelDates = ['2023-09-27 09:56:45', '2023-09-27 10:14:27', '2023-09-27 10:15:06',
     '2023-09-27 10:16:02', '2023-10-15 13:41:57', '2023-09-27 10:16:02'];
 
@@ -504,12 +552,16 @@ function makeGameData() {
     'POP Slots', 'POP Virtual Sports', 'Progressive Slot Machines', 'Roulette', 'Slots',
     'Sports', 'Table Games', 'Virtual Sports', 'Video Poker', 'Other'].map((name, i) => ({ id: i + 1, name }));
 
-  const labelNames = ['Hot', 'Casino', 'Slots', 'Sports', 'Games', 'Fishing'];
+  const labels = [];
   const labelTimes = ['15:36:47', '15:36:52', '15:37:00', '15:37:08', '15:37:16', '15:37:18'];
-  const labels = labelNames.map((name,i)=>({
-    id:i+1, name, sort:100-10*i, size:1, enabled:true,
-    created:labelDates[i], updated:'2024-05-09 '+labelTimes[i]
-  }));
+  for (const [pkg, start, count] of labelGroups) {
+    labelNames.slice(0, count).forEach((name, i) => {
+      let updated = '2024-05-09 ' + labelTimes[i];
+      if (pkg === '9100016') updated = '2026-11-30 ' + ['12:39:47', '12:40:00', '12:40:14', '12:40:43', '12:41:36', '12:42:12'][i];
+      if (pkg === '9161001') updated = '2026-10-09 ' + ['14:44:35', '14:44:51', '14:45:05', '14:45:25', '14:45:44', '14:46:00'][i];
+      labels.push({ id: start + i, pkg, name, sort: 100 - 10 * i, size: 1, enabled: true, created: labelDates[i], updated });
+    });
+  }
   const categories = demoCategories().filter(row=>!categoryCopies.has(row.id));
 
   const labelSamples = [
@@ -599,9 +651,11 @@ function makeGameData() {
     const { id: gameId, pkg, provider, enabled } = game;
     if (!enabled) continue;
     if (labelLinks.length < 63 && !known.has(gameId)) {
-      const label = labels[i % labels.length];
-      const created = '2026-09-' + pad(28 - i % 28) + ' 10:00:00';
-      labelLinks.push({ id: 1241 - labelLinks.length, pkg, labelId: label.id, gameId, size: 1, badge: i % 3 ? '无' : 'hot', sort: i, created, updated: created });
+      const label = labels.find(r => r.pkg === pkg && (pkg === '120' || r.name === labelNames[i % 6]));
+      if (label) {
+        const created = '2026-09-' + pad(28 - i % 28) + ' 10:00:00';
+        labelLinks.push({ id: 1241 - labelLinks.length, pkg, labelId: label.id, gameId, size: 1, badge: i % 3 ? '无' : 'hot', sort: i, created, updated: created });
+      }
     }
     if (categoryLinks.length < 809 && !linkedGames.has(gameId) && (i >= 10 && i < 18 || !known.has(gameId))) {
       // 保留旧演示关联的包和游戏顺序，JOKER 原来只在 199 包展示。
@@ -636,7 +690,7 @@ function makeGameData() {
   // 额外的入口示例，与已有的游戏关联并存。
   const demo={type:'游戏入口',typeValue:30001,pkg:'101',sort:1,badge:'new',
     created:'2026-12-16 09:00:00',updated:'2026-12-16 09:00:00'};
-  labelLinks.unshift({...demo,id:1244,pkg:'120',labelId:1,size:1,sort:20},{...demo,id:1243,labelId:1,size:1});
+  labelLinks.unshift({...demo,id:1244,pkg:'120',labelId:14,size:1,sort:20},{...demo,id:1243,labelId:1,size:1});
   categoryLinks.unshift({...demo,id:2706,categoryId:1});
   return { providers, definitions, labels, categories, games, labelLinks, categoryLinks };
 }
@@ -874,7 +928,7 @@ const targetCols=[['type','关联类型'],['typeValue','类型值'],['targetName
 const schemas = {
   providers: {title:'厂商定义', columns:[idCol,['agent','代理商'],['code','厂商ID'],['name','厂商名称']]},
   definitions: {title:'游戏分类定义',columns:[idCol,['name','分类']]},
-  labels: {title:'游戏标签管理', columns:[idCol,['name','标签'],...icons,statusCol,sortCol,...times]},
+  labels: {title:'游戏标签管理', columns:[idCol,pkgCol,['name','标签'],...icons,statusCol,sortCol,...times]},
   categories: {title:'游戏分类管理',columns:[idCol,['name','标签'],...icons,['lobby','大厅图片'],sizeCol,
     ...images,statusCol,sortCol,...times]},
   labelLinks: {title:'游戏标签关联表配置',export:true,columns:[idCol,pkgCol,['labelId','标签ID'],['label','标签名'],
@@ -932,7 +986,7 @@ function queryRows(kind,rows,q) {
     if(target && (/^\d+$/.test(target)?String(row.typeValue)!==target:!lower(row.targetName).includes(target)))return false;
     return Object.entries(q).every(([key,value])=>{
       if(!value || key==='game' || key==='typeValue') return true;
-      if(isPlacement(kind)&&key==='pkg')return matchesPackage(row.pkg,value);
+      if(kind==='categoryLinks'&&key==='pkg')return matchesPackage(row.pkg,value);
       if(key==='prefix') return row.type==='游戏'&&lower(row.targetName).startsWith(lower(value));
       if(key==='name' || key==='code') return lower(row[key]).includes(lower(value));
       return String(row[key])===value;
@@ -1145,7 +1199,7 @@ function gameDrawer(root,{title,meta='',extra='',className='',content,onClose}){
 
 
 
-const labelOptions=()=>db.labels.map(r=>[r.id,r.id+'/'+r.name]);
+const labelOptions=pkg=>db.labels.filter(r=>!pkg||r.pkg===pkg).map(r=>[r.id,r.pkg+'/'+r.name]);
 function editorFields(kind,r,view) {
   const sort=()=>textField('sort','排序',r.sort,true,'number');
   const size=()=>textField('size','大小',r.size,true,'number');
@@ -1154,13 +1208,13 @@ function editorFields(kind,r,view) {
   switch(kind) {
     case 'providers':return textField('agent','代理商',r.agent,true)+textField('code','厂商ID',r.code,true)+textField('name','厂商名称',r.name);
     case 'definitions':return textField('name','分类',r.name);
-    case 'labels': return textField('name','标签',r.name,true)+iconInputs()+display()+sort();
+    case 'labels': return selectField('pkg','包ID',packages(),r.pkg,true)+textField('name','标签',r.name,true)+iconInputs()+display()+sort();
     case 'categories':return textField('name','标签',r.name,true)+iconInputs()+
       textField('lobby','大厅图片',r.lobby,true)+size()+images.map(([key,label])=>textField(key,label,r[key])).join('')+display()+sort();
     case 'labelLinks':
     case 'categoryLinks':{
       const label=kind==='labelLinks';
-      const group=label?selectField('labelId','标签ID',labelOptions(),r.labelId,true):
+      const group=label?selectField('labelId','标签ID',labelOptions(r.pkg),r.labelId,true):
         selectField('categoryId','分类',db.categories.map(c=>[c.id,`${c.name} (${c.id})`]),r.categoryId,true);
       const scope=view?textField('pkg','包ID',packageText(r.pkg),true):
         field('pkg','包ID',`<input type="hidden" name="pkg" value="${esc(r.pkg)}"><div data-link-packages aria-label="包ID"></div>`,true);
@@ -1179,8 +1233,12 @@ function editorValues(form,kind,row) {
   const values=formValues(form);
   for(const key of ["id","after","created","updated"]) delete values[key];
   if('enabled' in values) values.enabled=values.enabled==='有效';
-  if(kind==='labels'&&db.labels.some(label=>label.id!==row.id&&lower(label.name)===lower(values.name))){
-    throw new Error('该标签名称已存在，请使用其他名称');
+  if(kind==='labels'){
+    if(!packages().includes(values.pkg))throw new Error('请选择包ID');
+    if(row.pkg!==values.pkg && db.labelLinks.some(link=>link.labelId===row.id))
+      throw new Error('此标签已有关联，请先调整关联再更换包ID');
+    if(db.labels.some(label=>label.id!==row.id&&label.pkg===values.pkg&&lower(label.name)===lower(values.name)))
+      throw new Error('当前包内已存在同名标签');
   }
   if(isPlacement(kind)) {
     if(!linkTypes.includes(values.type))throw new Error('请选择关联类型');
@@ -1190,7 +1248,8 @@ function editorValues(form,kind,row) {
     if(values.type==='游戏'&&!matchesPackage(values.pkg,target.pkg))throw new Error('请选择当前包下的'+values.type);
     if(values.type==='游戏'&&values.prefix&&!lower(target.name).startsWith(lower(values.prefix)))throw new Error('名称与所选前缀不符');
     if(kind==='labelLinks'){
-      if(!byId(db.labels,values.labelId))throw new Error('请选择标签');
+      if(!packages().includes(values.pkg)||values.pkg==='all'||values.pkg.includes(','))throw new Error('请选择一个包ID');
+      if(byId(db.labels,values.labelId)?.pkg!==values.pkg)throw new Error('请选择当前包下的标签');
     }else if(!byId(db.categories,values.categoryId)){
       throw new Error('请选择分类');
     }
@@ -1437,7 +1496,7 @@ function renderList(root,kind) {
     const shown=filtered.slice((page-1)*size,page*size),table=$('.gm-table');
     const count=columns.length+Number(games)+Number(!records);
     table.innerHTML=`<thead><tr>${games?'<th><input type="checkbox" data-all aria-label="全选本页"></th>':''}
-      ${columns.map(([key,label])=>`<th scope="col" class="gm-col-${key}">${isPlacement(kind)&&['type','typeValue'].includes(key)?`<span class="gm-revised">${label}</span>`:label}</th>`).join('')}
+      ${columns.map(([key,label])=>`<th scope="col" class="gm-col-${key}">${(isPlacement(kind)&&['type','typeValue'].includes(key)||kind==='labelLinks'&&key==='pkg')?`<span class="gm-revised">${label}</span>`:label}</th>`).join('')}
       ${records?'':'<th class="gm-actions" scope="col">操作</th>'}</tr></thead>
       <tbody>${shown.map(r=>`<tr data-id="${r.id}">
         ${games?`<td><input type="checkbox" aria-label="选择 ${esc(r.name)}" data-check="${r.id}" ${checked.has(r.id)?'checked':''}></td>`:''}
@@ -1490,7 +1549,7 @@ styles.textContent=`
 .gm {--line:#e2eaf3;--accent:#236dc8;--muted:#5f738c;color:#31445e;font-size:13px;line-height:1.5;display:flex;flex-direction:column;min-width:0;height:100%;overflow:auto;border-radius:6px;font-variant-numeric:tabular-nums}
 .gm [hidden]{display:none!important}
 .gm .gm-revised{border:1px dashed #f0a9ac;background:#fff6f6;border-radius:4px;padding:2px 6px}
-.gm .gm-row>label:is([for="gm-type"],[for="gm-typeValue"],[for="gm-labelId"]){outline:1px dashed #f0a9ac;outline-offset:2px;border-radius:2px;background:#fff6f6}
+.gm[data-kind=labelLinks] .gm-row>label[for="gm-pkg"],.gm .gm-row>label:is([for="gm-type"],[for="gm-typeValue"],[for="gm-labelId"]){outline:1px dashed #f0a9ac;outline-offset:2px;border-radius:2px;background:#fff6f6}
 .gm :is(input,select,button){color:inherit;font:inherit;min-width:0}
 .gm :is(input:not([type=checkbox],[type=radio]),select){height:35px;border:1px solid #cddaea;border-radius:5px;background:white;width:100%;padding:5px 10px;color:#273e5b;font-weight:400}
 .gm input::placeholder{color:#8797ac}
@@ -1732,7 +1791,7 @@ window.renderGameManagement=function(host,path){
   if(!kind)return;
   if(!db){
     db=loadData();
-    const labelsChanged=mergeGlobalLabels();
+    const labelsChanged=restorePackageLabels();
     const categoriesChanged=migrateCategories();
     if(labelsChanged||categoriesChanged)save();
   }
