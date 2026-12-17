@@ -65,6 +65,15 @@ function icon(i){const s=document.createElementNS('http://www.w3.org/2000/svg','
 function render(nodes,parent=[],depth=1){const ul=document.createElement('ul');nodes.forEach((node,index)=>{const lineage=[...parent,node],li=document.createElement('li'),branch=!!node.children?.length;li.className='level-'+depth;const el=document.createElement(branch?'button':'a');el.className='item';el.dataset.id=node.id;el.title=node.name;if(depth===1)el.append(icon(index));const label=document.createElement('span');label.className='label';label.textContent=node.name;el.append(label);entries.set(node.id,{node,lineage});buttons.set(node.id,el);if(branch){el.type='button';el.setAttribute('aria-expanded','false');el.setAttribute('aria-controls','children-'+node.id);const arrow=document.createElement('span');arrow.className='chevron';el.append(arrow);const sub=document.createElement("div");sub.className="submenu";sub.append(render(node.children,lineage,depth+1));sub.id='children-'+node.id;sub.inert=true;groups.set(node.id,sub);el.addEventListener('click',()=>{setGroup(node.id,el.getAttribute('aria-expanded')!=='true');});li.append(el,sub);}else{el.href='#menu='+node.id;li.append(el);}ul.append(li);});return ul;}
 function setGroup(id,open){const sub=groups.get(id);sub.classList.toggle('open',open);sub.inert=!open;buttons.get(id).setAttribute('aria-expanded',String(open));}
 nav.append(render(menu));
+// 星标只用于侧栏，保留搜索、页面标题和面包屑中的原名称。
+for (const id of ['m8-14','m8-13','m8-15']) {
+  const star=document.createElement('span');
+  star.className='menu-star';
+  star.setAttribute('aria-hidden','true');
+  star.title='新增菜单';
+  star.textContent='⭐️';
+  buttons.get(id)?.append(star);
+}
 
 (()=>{const input=document.getElementById('menu-search'),panel=document.getElementById('menu-results'),wrap=document.getElementById('menu-search-wrap');let matches=[],active=-1;
 const close=()=>{panel.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');};
