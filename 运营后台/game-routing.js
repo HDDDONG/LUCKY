@@ -180,6 +180,7 @@ window.renderGameRouting=function(root,{db,save,stamp,esc,notify,pager,picture,c
   const menu=params.get('menu');
   const isFrame=root.dataset.kind==='routing';
   const isMapping=root.dataset.kind==='gameMappings';
+  const mappingNote='<span role="note" class="gr-warning gr-mapping-note">本版本暂不开发游戏映射表，映射数据仅供演示。</span>';
   function locationFor(params={}) {
     const qs=new URLSearchParams({menu});
     for(const [key,val] of Object.entries(params)) if(val!=null)qs.set(key,String(val));
@@ -397,7 +398,7 @@ window.renderGameRouting=function(root,{db,save,stamp,esc,notify,pager,picture,c
       ? `<button class="gm-btn primary" type="button" data-new-frame>${icon('plus')}新增分流规则</button>`
       : `<button class="gm-btn primary" type="button" data-new-entry>${icon('plus')}新增映射</button>`;
     mount(`<section class="gm-list gr-list ${isFrame?'gr-frames':'gr-entries'}">
-      <header class="gm-bar"><strong>${isFrame?'分流规则':'已关联入口'}</strong></header>
+      <header class="gm-bar"><strong>${isFrame?'分流规则':'已关联入口'}</strong>${isMapping?mappingNote:''}</header>
       ${window.adminFilterForm(isFrame?'routing':'mapping',fields,createButton)}
       <div class="gm-scroll" tabindex="0"><table class="gm-table" aria-label="${isFrame?'分流规则':'游戏映射配置'}">${headers(heading)}<tbody></tbody></table></div>
       <footer class="gm-foot"></footer></section>`);
@@ -707,6 +708,7 @@ window.renderGameRouting=function(root,{db,save,stamp,esc,notify,pager,picture,c
       extra:'<button type="button" class="gm-btn" data-catalog>游戏入口配置</button>',
       content:`<form class="gm-editor gr-entry-editor" autocomplete="off" novalidate>
         <div class="gr-body ac-form">
+          ${mappingNote}
           ${gameCard('游戏入口',source)}
           ${gameCard('厂商与游戏ID',mapping,'gm-blue')}
         </div>${saveBar}</form>`
@@ -809,7 +811,7 @@ window.renderGameRouting=function(root,{db,save,stamp,esc,notify,pager,picture,c
     const fromLink=['m8-8','m8-9'].includes(origin)?origin:undefined;
     const previewParams={preview:1,fromCatalog:fromCatalog?1:undefined,fromLink};
     mount(`<section class="gr-panel">
-      <header class="gm-bar"><div class="gm-line">${backBtn(fromLink?'关联列表':fromCatalog?'入口列表':isMapping?'游戏映射配置':'分流规则')}<strong>分流预览</strong></div></header>
+      <header class="gm-bar"><div class="gm-line">${backBtn(fromLink?'关联列表':fromCatalog?'入口列表':isMapping?'游戏映射配置':'分流规则')}<strong>分流预览</strong></div>${mappingNote}</header>
       <div class="gr-body"><div class="gr-preview gr-width">
         <form class="gr-sim" autocomplete="off">
           <h3>模拟用户</h3>
@@ -1029,6 +1031,8 @@ style.textContent=`
 .gr .gr-warning{margin-top:16px;background:#fff8ed;padding:11px 14px;color:#94550b;border-radius:6px}
 .gr .gr-current td{color:#195aac;background:#eff6ff;font-weight:550}
 .gr .gr-note{margin-top:15px}
+.gr .gr-mapping-note{margin:0 auto 0 0;padding:5px 10px;font-size:13px;line-height:1.6}
+.gr .gr-entry-editor .gr-mapping-note{align-self:stretch;margin:0;padding:9px 14px}
 .gr .gr-wait{padding:35px;text-align:center;color:var(--muted);background:#f7f9fc;border-radius:9px}
 @container routing (max-width:1150px){
   .gr .gm-bar,.gr .gr-body{padding-inline:18px}
