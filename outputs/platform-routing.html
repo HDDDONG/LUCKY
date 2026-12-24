@@ -344,7 +344,7 @@
     @media(prefers-reduced-motion:reduce) { #routing-prototype * { transition:none !important; } }
   </style>
 
-  <link rel="stylesheet" href="payment-auth.css?v=261224-3">
+  <link rel="stylesheet" href="payment-auth.css?v=261224-4">
   <section id="pay-gate">
     <div class="pay-art" aria-hidden="true"><div class="rp-brand">支付中台</div></div>
     <div class="pay-center"><div class="rp-brand">支付中台</div><div class="pay-panel"></div></div>
@@ -384,7 +384,7 @@
   <div id="rp-overlay"></div>
 
   <script src="payment-qr.js"></script>
-  <script src="payment-auth.js?v=261224-3"></script>
+  <script src="payment-auth.js?v=261224-4"></script>
   <script>
     (() => {
       const root = document.getElementById('routing-prototype');
@@ -983,7 +983,7 @@
         page.innerHTML = `<div class="rp-heading"><h1>操作日志</h1></div>
           <div class="rp-filter pay-log-filter"><div class="rp-field small"><label>操作时间</label><div class="rp-date-range"><input class="rp-input" data-log-start type="datetime-local" value="${escapeHtml(start)}" aria-label="开始时间"><span>至</span><input class="rp-input" data-log-end type="datetime-local" value="${escapeHtml(end)}" aria-label="结束时间"></div></div>
           ${select('业务类型','business','全部业务',['代收分流','代付分流','商户代收路由','商户代付路由','账号安全'])}
-          ${select('操作类型','type','全部操作',['新增','编辑','启用','停用','删除','废弃','绑定身份验证器','重置身份验证器','账号锁定','账号解锁','IP 永久封禁'])}
+          ${select('操作类型','type','全部操作',['新增','编辑','启用','停用','删除','废弃','绑定身份验证器','重置身份验证器','账号锁定','账号解锁','IP 限时封禁','IP 永久封禁'])}
           ${select('商户','merchant','全部商户',['india02','RummyX'])}
           <div class="pay-log-actions"><button type="button" class="rp-btn" data-action="query">查询</button><button type="button" class="rp-btn secondary" data-action="reset">重置</button></div></div>
           <div class="rp-table-wrap"><table class="rp-log-table"><thead><tr><th>操作时间</th><th>操作人</th><th>业务类型</th><th>操作类型</th><th>商户</th><th>调整内容</th></tr></thead>

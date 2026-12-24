@@ -6,17 +6,19 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const INVALID = '填写信息有误，请重新填写';
   const LOCKED = '账号已锁定，请联系管理员解锁。';
   const DISABLED = '账号已停用，请联系管理员。';
-  const IP_BANNED = '当前 IP 已被永久封禁，无法登录。';
+  const banMinutes = new Map([
+    ['15 分钟',15], ['30 分钟',30], ['1 小时',60], ['24 小时',1440], ['永久',null]
+  ]);
   const entries = [
     {key:'login_account_failure_limit',name:'账号连续验证失败锁定次数',initial:5,unit:'次',legacy:'account'},
     {key:'login_ip_failure_limit',name:'IP 连续登录失败封禁次数',initial:5,unit:'次',legacy:'ip'},
-    {key:'login_ip_ban_duration',name:'IP 封禁时长',initial:'永久',unit:'',fixed:true},
+    {key:'login_ip_ban_duration',name:'IP 封禁时长',initial:'永久',unit:'',options:[...banMinutes.keys()]},
     {key:'login_ip_whitelist',name:'封禁 IP 白名单',initial:'',unit:'',addresses:true}
   ];
-  const [accountLimit,ipLimit,,ipWhitelist] = entries;
+  const [accountLimit,ipLimit,ipDuration,ipWhitelist] = entries;
   function dictionaryValue(data,item) {
-    if (item.fixed) return item.initial;
-    return data.dictionary?.[item.key] ?? data.loginLimits?.[item.legacy] ?? item.initial;
+    const value = data.dictionary?.[item.key] ?? data.loginLimits?.[item.legacy] ?? item.initial;
+    return item.options && !item.options.includes(value) ? item.initial : value;
   }
   // Carry over both settings from earlier versions of the local prototype.
   function migrateLimits(data) {
@@ -55,7 +57,17 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     catch { return null; }
   }
   const whitelisted = data => dictionaryValue(data,ipWhitelist).split('\n').includes(sourceIp);
-  const banned = data => Boolean(data.ipLimits?.[sourceIp]?.bannedAt) && !whitelisted(data);
+  // Existing bans without an expiry remain permanent. A settings edit never moves the deadline.
+  const expiredBan = entry => entry?.expiresAt != null && Date.now() >= entry.expiresAt;
+  function banned(data) {
+    const entry = data.ipLimits?.[sourceIp];
+    return Boolean(entry?.bannedAt) && !expiredBan(entry) && !whitelisted(data);
+  }
+  function banMessage(data) {
+    const until = data.ipLimits[sourceIp].expiresAt;
+    return until == null ? '当前 IP 已被永久封禁，无法登录。'
+      : `当前 IP 已被封禁。\n将于 ${timestamp(until)} 自动解封。`;
+  }
 
   async function digest(password, salt) {
     const base = await crypto.subtle.importKey('raw',encode(password),'PBKDF2',false,['deriveBits']);
@@ -138,18 +150,19 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       return result;
     });
   }
-  function timestamp() {
-    const d = new Date();
+  function timestamp(ms=Date.now()) {
+    const d = new Date(ms);
     const time = `${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
     return time;
   }
-  function log(data,actor,target,type,reason = '') {
+  function log(data,actor,target,type,reason = '',extra = '') {
     const time = timestamp();
     data.logs.unshift({time,operator:actor?.name || '系统',type,business:'账号安全',merchant:'-',
-      detail:`${target.name} · ${type}${reason ? ' · 原因 '+reason : ''}`});
+      detail:`${target.name} · ${type}${extra ? ' · '+extra : ''}${reason ? ' · 原因 '+reason : ''}`});
   }
   // Called within the same serialized update as the account check.
   function trackIp(data,result) {
+    if (expiredBan(data.ipLimits?.[sourceIp])) delete data.ipLimits[sourceIp];
     // Issuing a QR is only a partial sign-in. Only a completed login resets this IP.
     if (result.bind) return result;
     if (result.signin) {
@@ -163,9 +176,15 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     const entry = data.ipLimits[sourceIp] ??= {failures:0};
     entry.failures++;
     if (entry.failures < dictionaryValue(data,ipLimit)) return {...result,write:true};
-    entry.bannedAt = timestamp();
-    log(data,null,{name:sourceIp},'IP 永久封禁');
-    return {kick:IP_BANNED,write:true};
+    const duration = dictionaryValue(data,ipDuration);
+    const minutes = banMinutes.get(duration);
+    const start = Date.now();
+    entry.bannedAt = timestamp(start);
+    entry.expiresAt = minutes == null ? null : start + minutes * 60000;
+    const type = minutes == null ? 'IP 永久封禁' : 'IP 限时封禁';
+    const detail = minutes == null ? '' : `${duration} · 解封时间 ${timestamp(entry.expiresAt)}`;
+    log(data,null,{name:sourceIp},type,'',detail);
+    return {kick:banMessage(data),write:true};
   }
   const validSession = (data,token) => {
     if (banned(data)) return null;
@@ -359,8 +378,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     if (canEdit) columns.push('操作');
     const row = item => {
       const value = dictionaryValue(state,item);
-      const control = item.fixed ? '<span class="pay-fixed">固定</span>' :
-        `<button type="button" class="rp-link" data-dict-edit="${item.key}">编辑</button>`;
+      const control = `<button type="button" class="rp-link" data-dict-edit="${item.key}">编辑</button>`;
       return `<tr data-dict-key="${item.key}">
         <td><span class="pay-tag blue">登录安全</span></td>
         <td>${item.name}</td><td><code>${item.key}</code></td>
@@ -378,11 +396,17 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     });
   }
   function editDictionary(item) {
-    if (!item || item.fixed || busy || !me() || !admin(me())) return;
+    if (!item || busy || !me() || !admin(me())) return;
     const previous = dictionaryValue(state,item);
-    const editor = item.addresses
-      ? field('dict-value','IP 地址',`<textarea class="rp-input pay-ip-editor" id="pay-dict-value" name="dict-value" spellcheck="false" autocapitalize="off" placeholder="每行一个 IPv4 或 IPv6 地址，也可用英文分号分隔">${esc(previous)}</textarea>`,false)
-      : field('dict-value','字典值',`<div class="pay-dict-control">${input('dict-value','请输入正整数','inputmode="numeric" required',previous)}<span>${item.unit}</span></div>`);
+    let editor;
+    if (item.options) {
+      const choices = item.options.map(option=>`<option${option===previous?' selected':''}>${esc(option)}</option>`).join('');
+      editor = field('dict-value','封禁时长',`<select class="rp-select" id="pay-dict-value" name="dict-value" required>${choices}</select>`);
+    } else if (item.addresses) {
+      editor = field('dict-value','IP 地址',`<textarea class="rp-input pay-ip-editor" id="pay-dict-value" name="dict-value" spellcheck="false" autocapitalize="off" placeholder="每行一个 IPv4 或 IPv6 地址，也可用英文分号分隔">${esc(previous)}</textarea>`,false);
+    } else {
+      editor = field('dict-value','字典值',`<div class="pay-dict-control">${input('dict-value','请输入正整数','inputmode="numeric" required',previous)}<span>${item.unit}</span></div>`);
+    }
     overlay.innerHTML = `<dialog class="rp-modal pay-dialog" aria-labelledby="pay-dict-title">
       <header class="rp-modal-head"><h2 id="pay-dict-title">编辑字典项</h2><button type="button" class="rp-close" data-pay="close" aria-label="关闭">×</button></header>
       <form class="pay-dict-form" novalidate>
@@ -405,7 +429,14 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       if (busy) return;
       const value=el.value.trim();
       let next;
-      if (item.addresses) {
+      if (item.options) {
+        if (!item.options.includes(value)) {
+          alert.textContent='请选择封禁时长';
+          el.focus();
+          return;
+        }
+        next=value;
+      } else if (item.addresses) {
         const addresses=new Set();
         for (const part of value.split(/[\r\n;,，；]+/)) {
           const address=part.trim();
@@ -456,7 +487,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       }
     };
     modal.showModal();
-    if (item.addresses) el.focus();
+    if (item.addresses || item.options) el.focus();
     else el.select();
   }
   function renderUsers() {
@@ -580,7 +611,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       selected = null;
       panel.innerHTML = `<section class="pay-denied">
         <div class="pay-title"><h1>登录受限</h1>${demoPicker(true)}</div>
-        <div class="pay-ban" role="alert"><strong>${IP_BANNED}</strong><span>IP　${sourceIp}</span></div>
+        <div class="pay-ban" role="alert"><strong>${banMessage(state)}</strong><span>IP　${sourceIp}</span></div>
       </section>`;
       return;
     }
@@ -637,6 +668,10 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     if (key) return {user,key};
   }
   function tick() {
+    if (panel.querySelector('.pay-denied') && !banned(state)) {
+      loginView('','',true);
+      return;
+    }
     if (pending && pending.key) {
       const seconds = Math.ceil((pending.until-Date.now())/1000);
       if (seconds<=0) expire();
@@ -726,7 +761,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     btn.disabled=true;
     try {
       const result = await update(async data=>{
-        if (banned(data)) return {kick:IP_BANNED};
+        if (banned(data)) return {kick:banMessage(data)};
         if (task==='manage') return manage(data,values);
         const checked = task==='login' ? await login(data,values) : await bind(data,{...values,refresh},pending);
         return refresh ? checked : trackIp(data,checked);

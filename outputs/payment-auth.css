@@ -27,6 +27,7 @@
 .pay-picker button+.pay-network { border-top:1px solid #e8edf5; margin-top:4px; padding-top:12px; }
 .pay-network .rp-select { width:144px; height:32px; }
 .pay-ban { display:grid; gap:8px; background:#fff5f5; border:1px solid #f8d6d6; padding:17px 18px; border-radius:8px; color:#b13539; font-size:15px; }
+.pay-ban strong { white-space:pre-line; }
 .pay-ban span { font-size:13px; color:#796568; font-variant-numeric:tabular-nums; }
 .pay-avatar { display:inline-grid; place-items:center; flex:0 0 28px; height:28px; color:white; border-radius:50%; font-size:13px; font-weight:600; background:#667ba6; }
 .tint-1 { background:#357fed; } .tint-2 { background:#7565d1; } .tint-3 { background:#23877d; } .tint-4 { background:#a2694c; }
@@ -53,7 +54,6 @@
 .pay-dictionary .rp-table th:nth-child(4) { min-width:84px; }
 .pay-dictionary .rp-table code { font:12px ui-monospace,Menlo,monospace; color:#52647a; }
 .pay-dictionary .rp-table strong { font-weight:600; color:#23344f; }
-.pay-dictionary .pay-fixed { color:#738197; padding-inline:6px; }
 .pay-dict-control { display:flex; align-items:center; gap:10px; }
 .pay-dict-control span { flex:none; }
 .pay-dict-form .pay-info { grid-template-columns:2fr 1fr; }
