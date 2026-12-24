@@ -36,6 +36,8 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const panel = gate.querySelector('.pay-panel'), profile = root.querySelector('#pay-profile');
   const admin = user => user.role === ADMIN;
   const enabled = user => user.status === '启用';
+  // A manual suspension and an OTP lock both make the account inactive.
+  const activeAccount = user => enabled(user) && !user.locked;
   const two = value => String(value).padStart(2,'0');
   const nowStep = () => Math.floor(Date.now()/30000);
   const find = (data, uid) => data.users.find(u => u.id === uid);
@@ -189,7 +191,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const validSession = (data,token) => {
     if (banned(data)) return null;
     const u = token && find(data,token.id);
-    return u && u.rev === token.rev && enabled(u) && !u.locked && u.key ? u : null;
+    return u && u.rev === token.rev && activeAccount(u) && u.key ? u : null;
   };
   const me = () => validSession(state,session);
   const error = (message,field,write=false) => ({message,field,write});
@@ -240,7 +242,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   }
   async function bind(data,f,step) {
     const user = find(data,step.id);
-    if (!user || user.rev!==step.rev || !enabled(user) || user.locked || user.key) return {kick:invalidSession(user),phone:user?.phone};
+    if (!user || user.rev!==step.rev || !activeAccount(user) || user.key) return {kick:invalidSession(user),phone:user?.phone};
     if (f.refresh) return issue(user);
     if (step.until<=Date.now() || user.challenge !== step.challenge) return {expired:true};
     const result = await verify(data,user,step.key,f.otp);
@@ -270,7 +272,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const impacts = {
     unlock:'清空错误次数，保留原绑定。用户需重新登录，尚未绑定的用户需扫码绑定。已停用的账号仍需单独启用。',
     reset:'原绑定立即失效，所有设备退出。系统同时解锁并清空错误次数。用户需重新登录并扫码绑定。已停用的账号仍需单独启用。',
-    enable:'恢复账号使用权限，保留原绑定和锁定状态。',
+    enable:'启用后保留原绑定。已锁定的账号仍需解锁。',
     disable:'用户将在所有设备上退出，重新启用前无法登录。',
     remove:'删除后所有设备将退出，账号无法恢复。历史日志保留。',
     password:'所有设备将退出，用户需使用新密码登录。',
@@ -493,6 +495,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   function renderUsers() {
     const actor = me();
     if (!actor) return;
+    const columns = ['用户名','姓名','手机号','TG号','值班状态','角色','创建时间','状态','身份验证器','操作'];
     const rows = state.users.filter(u=>u.name.toLowerCase().includes(filter.name.toLowerCase()) && u.phone.includes(filter.phone));
     const pages = Math.max(1, Math.ceil(rows.length/pageSize));
     pageNum = Math.max(1,Math.min(pageNum,pages));
@@ -506,9 +509,8 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
         <td>${esc(u.name)}</td><td>${esc(u.full)}</td><td>${esc(u.phone)}</td><td>${esc(u.tgname)}</td>
         <td>${tag(duty?'在线':'离线',duty?'green':'gray')}</td>
         <td>${tag(admin(u)?'管理员':u.role,'blue')}</td><td>${u.created}</td>
-        <td>${enabled(u)?tag('有效','green'):tag('无效','red')}</td>
+        <td>${activeAccount(u)?tag('有效','green'):tag('无效','red')}</td>
         <td>${u.key?tag('已绑定','blue'):tag('未绑定','gray')}</td>
-        <td>${u.locked?tag('已锁定','red'):'正常'}</td>
         <td>${buttons||blank}</td></tr>`;
     }
     page.innerHTML = `<div class="pay-users">
@@ -516,8 +518,8 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       <form class="pay-search"><label>手机号<input type="tel" class="rp-input" name="phone" value="${esc(filter.phone)}"></label>
       <label>用户名<input class="rp-input" name="name" value="${esc(filter.name)}"></label>
       <button class="rp-btn" type="submit">查询</button>${admin(actor)?'<button type="button" class="rp-btn" data-account="create">新增</button>':''}</form>
-      <div class="rp-table-wrap"><table class="rp-table"><thead><tr>${['用户名','姓名','手机号','TG号','值班状态','角色','创建时间','状态','身份验证器','锁定状态','操作'].map(t=>`<th>${t}</th>`).join('')}</tr></thead>
-      <tbody>${rows.length ? rows.slice(start,start+pageSize).map(row).join(''):'<tr><td colspan="11">暂无符合条件的用户</td></tr>'}</tbody></table></div>
+      <div class="rp-table-wrap"><table class="rp-table"><thead><tr>${columns.map(t=>`<th>${t}</th>`).join('')}</tr></thead>
+      <tbody>${rows.length ? rows.slice(start,start+pageSize).map(row).join(''):`<tr><td colspan="${columns.length}">暂无符合条件的用户</td></tr>`}</tbody></table></div>
       <div class="pay-pager">共 ${rows.length} 条<select class="rp-select" aria-label="每页条数">${[10,20,50,100].map(n=>`<option value="${n}" ${n===pageSize?'selected':''}>${n}条/页</option>`).join('')}</select>
       <button data-pg="${pageNum-1}" aria-label="上一页" ${pageNum===1?'disabled':''}>‹</button>
       ${Array.from({length:pages},(_,i)=>`<button data-pg="${i+1}" ${i+1===pageNum?'aria-current="page"':''}>${i+1}</button>`).join('')}
@@ -530,8 +532,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       pageNum = 1;
       renderUsers();
     };
-    const labels = [...page.querySelectorAll('.pay-users th')].map(th=>th.textContent);
-    page.querySelectorAll('tr[data-uid] td').forEach(td=>{td.dataset.label=labels[td.cellIndex];});
+    page.querySelectorAll('tr[data-uid] td').forEach(td=>{td.dataset.label=columns[td.cellIndex];});
     const pager = page.querySelector('.pay-pager');
     pager.querySelector('select').onchange = e=>{ pageSize=+e.target.value; pageNum=1; renderUsers(); };
     pager.querySelector('input').onchange = e=>{ pageNum=Math.floor(+e.target.value)||1; renderUsers(); };
@@ -553,7 +554,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
         ${field('phone','手机号',input('phone','请输入手机号','type="tel" maxlength="16"',u.phone))}
         ${field('tgname','TG号',input('tgname','不包含 @','maxlength="40"',u.tgname),false)}
         ${field('role','角色',`<select name="role" id="pay-role" class="rp-select"><option>${OPS}</option><option ${admin(u)?'selected':''}>${ADMIN}</option></select>`)}
-        ${field('status','状态',`<div class="pay-state"><button type="button" id="pay-status" role="switch" class="rp-switch ${enabled(u)?'on':''}" aria-checked="${enabled(u)}" data-pay="status"></button><input type="hidden" name="status" value="${u.status}"><span>${enabled(u)?'有效':'无效'}</span></div>`)}
+        ${field('status',u.locked?'启用账号':'状态',`<div class="pay-state"><button type="button" id="pay-status" role="switch" class="rp-switch ${enabled(u)?'on':''}" aria-checked="${enabled(u)}" data-pay="status"></button><input type="hidden" name="status" value="${u.status}"><span></span></div>`)}
         </div>${user?'':password('password','登录密码','请输入登录密码')}`;
     } else if (op==='unlock'|| op==='reset') {
       body = field('reason','操作原因',input('reason','选填','maxlength="180"'),false);
@@ -571,6 +572,11 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     const modal = overlay.querySelector('dialog'), form = modal.querySelector('form');
     const flags = () => {
       const values = Object.fromEntries(new FormData(form));
+      if (editing) {
+        const on = values.status === '启用';
+        form.querySelector('.pay-state span').textContent = user?.locked
+          ? (on ? '解锁后生效' : '已停用') : (on ? '有效' : '无效');
+      }
       const note = op==='edit'?editImpact(user,values):impacts[op];
       const impact = form.querySelector('.pay-impact');
       impact.hidden = !note;
@@ -616,7 +622,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       return;
     }
     const demos = state.users.filter(u=>u.sample);
-    const user = demos.find(u=>u.phone===phone) || (preset && demos.find(u=>enabled(u)&&!u.locked));
+    const user = demos.find(u=>u.phone===phone) || (preset && demos.find(activeAccount));
     selected = user?.id;
     panel.innerHTML = `<form data-task="login" novalidate>
       <div class="pay-title"><h1>账号登录</h1>
@@ -662,7 +668,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     if (!form) return;
     const task = form.dataset.task;
     const user = task==='manage'?me():find(state,selected);
-    if (!user?.sample || user.locked || !enabled(user)) return;
+    if (!user?.sample || !activeAccount(user)) return;
     if (task==='login' && form.elements.phone.value!==user.phone) return;
     const key = task==='bind'?pending?.key:user.key;
     if (key) return {user,key};
@@ -832,7 +838,6 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       const on = button.classList.toggle('on');
       button.setAttribute('aria-checked',String(on));
       form.elements.status.value=on?'启用':'停用';
-      button.parentElement.querySelector('span').textContent=on?'有效':'无效';
       form.elements.status.dispatchEvent(new Event('input',{bubbles:true}));
     }
     if (pay==='remove') {const uid=+form.elements.uid.value;form.closest('dialog').close();dialog('remove',uid);}
