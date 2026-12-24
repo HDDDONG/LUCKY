@@ -3,13 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GI支付中台</title>
+  <title>支付中台</title>
   <style>
     html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #f5f7fa; }
     iframe { display: block; width: 100%; height: 100%; border: 0; }
   </style>
 </head>
 <body>
-  <iframe src="../outputs/platform-routing.html?v=261210-channel-banks" title="GI支付中台"></iframe>
+  <iframe title="支付中台"></iframe>
+  <script>
+    const frame = document.querySelector('iframe');
+    function openPrototype() {
+      const target = location.hash;
+      frame.src = '../outputs/platform-routing.html?v=261224-account-security' + target;
+    }
+    openPrototype();
+    window.addEventListener('hashchange', openPrototype);
+  </script>
 </body>
 </html>
