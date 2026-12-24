@@ -10,9 +10,10 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const entries = [
     {key:'login_account_failure_limit',name:'账号连续验证失败锁定次数',initial:5,unit:'次',legacy:'account'},
     {key:'login_ip_failure_limit',name:'IP 连续登录失败封禁次数',initial:5,unit:'次',legacy:'ip'},
-    {key:'login_ip_ban_duration',name:'IP 封禁时长',initial:'永久',unit:'',fixed:true}
+    {key:'login_ip_ban_duration',name:'IP 封禁时长',initial:'永久',unit:'',fixed:true},
+    {key:'login_ip_whitelist',name:'封禁 IP 白名单',initial:'',unit:'',addresses:true}
   ];
-  const [accountLimit,ipLimit] = entries;
+  const [accountLimit,ipLimit,,ipWhitelist] = entries;
   function dictionaryValue(data,item) {
     if (item.fixed) return item.initial;
     return data.dictionary?.[item.key] ?? data.loginLimits?.[item.legacy] ?? item.initial;
@@ -22,7 +23,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     if (!data.loginLimits) return;
     data.dictionary ??= {};
     for (const item of entries) {
-      if (!item.fixed) data.dictionary[item.key] = dictionaryValue(data,item);
+      if (item.legacy) data.dictionary[item.key] = dictionaryValue(data,item);
     }
     delete data.loginLimits;
   }
@@ -44,7 +45,17 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const demoIps = ['192.0.2.10','192.0.2.11','192.0.2.12'];
   const ipKey = DB + ':demo-ip';
   let sourceIp = demoIps[0];
-  const banned = data => Boolean(data.ipLimits?.[sourceIp]?.bannedAt);
+  function normalizeIp(value) {
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) {
+      return value.split('.').every(s=>Number(s)<=255 && String(Number(s))===s) ? value : null;
+    }
+    if (!value.includes(':') || !/^[a-f\d:.]+$/i.test(value)) return null;
+    // The URL parser validates IPv6 locally and normalizes equivalent spellings.
+    try { return new URL('http://['+value+']/').hostname.slice(1,-1); }
+    catch { return null; }
+  }
+  const whitelisted = data => dictionaryValue(data,ipWhitelist).split('\n').includes(sourceIp);
+  const banned = data => Boolean(data.ipLimits?.[sourceIp]?.bannedAt) && !whitelisted(data);
 
   async function digest(password, salt) {
     const base = await crypto.subtle.importKey('raw',encode(password),'PBKDF2',false,['deriveBits']);
@@ -142,9 +153,10 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     // Issuing a QR is only a partial sign-in. Only a completed login resets this IP.
     if (result.bind) return result;
     if (result.signin) {
-      if (data.ipLimits) delete data.ipLimits[sourceIp];
+      if (data.ipLimits && !data.ipLimits[sourceIp]?.bannedAt) delete data.ipLimits[sourceIp];
       return result;
     }
+    if (whitelisted(data)) return result;
     // Each rejected login/enrollment submission counts once, including missing,
     // expired or replayed codes. Account lockout has its own, narrower rules.
     data.ipLimits ??= {};
@@ -352,8 +364,8 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       return `<tr data-dict-key="${item.key}">
         <td><span class="pay-tag blue">登录安全</span></td>
         <td>${item.name}</td><td><code>${item.key}</code></td>
-        <td><strong>${esc(value)}</strong>${item.unit?' '+item.unit:''}</td>
-        <td>${item.initial} ${item.unit}</td>${canEdit?`<td>${control}</td>`:''}
+        <td><strong class="${item.addresses?'pay-ip-values':''}">${esc(value || '未配置')}</strong>${item.unit?' '+item.unit:''}</td>
+        <td>${item.initial || '空'} ${item.unit}</td>${canEdit?`<td>${control}</td>`:''}
       </tr>`;
     };
     page.innerHTML = `<div class="rp-heading"><h1>字典配置</h1></div>
@@ -368,12 +380,15 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   function editDictionary(item) {
     if (!item || item.fixed || busy || !me() || !admin(me())) return;
     const previous = dictionaryValue(state,item);
+    const editor = item.addresses
+      ? field('dict-value','IP 地址',`<textarea class="rp-input pay-ip-editor" id="pay-dict-value" name="dict-value" spellcheck="false" autocapitalize="off" placeholder="每行一个 IPv4 或 IPv6 地址，也可用英文分号分隔">${esc(previous)}</textarea>`,false)
+      : field('dict-value','字典值',`<div class="pay-dict-control">${input('dict-value','请输入正整数','inputmode="numeric" required',previous)}<span>${item.unit}</span></div>`);
     overlay.innerHTML = `<dialog class="rp-modal pay-dialog" aria-labelledby="pay-dict-title">
       <header class="rp-modal-head"><h2 id="pay-dict-title">编辑字典项</h2><button type="button" class="rp-close" data-pay="close" aria-label="关闭">×</button></header>
       <form class="pay-dict-form" novalidate>
         <div class="rp-modal-body">
-          <div class="pay-info"><div>字典名称<strong>${item.name}</strong></div><div>默认值<strong>${item.initial} ${item.unit}</strong></div></div>
-          ${field('dict-value','字典值',`<div class="pay-dict-control">${input('dict-value','请输入正整数','inputmode="numeric" required',previous)}<span>${item.unit}</span></div>`)}
+          <div class="pay-info"><div>字典名称<strong>${item.name}</strong></div><div>默认值<strong>${item.initial || '空'} ${item.unit}</strong></div></div>
+          ${editor}
           ${failure}
         </div>
         <footer class="rp-modal-foot"><button type="button" class="rp-btn secondary" data-pay="close">取消</button><button type="submit" class="rp-btn">保存</button></footer>
@@ -389,11 +404,33 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       e.preventDefault();
       if (busy) return;
       const value=el.value.trim();
-      if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+      let next;
+      if (item.addresses) {
+        const addresses=new Set();
+        for (const part of value.split(/[\r\n;,，；]+/)) {
+          const address=part.trim();
+          if (!address) continue;
+          const ip=normalizeIp(address);
+          if (!ip) {
+            alert.textContent='请输入有效的单个 IP 地址，多个地址请换行或用英文分号分隔';
+            const start=el.value.indexOf(address);
+            el.focus();
+            el.setSelectionRange(start,start+address.length);
+            return;
+          }
+          addresses.add(ip);
+        }
+        if (value && !addresses.size) {
+          alert.textContent='请输入有效的 IP 地址，留空可清除白名单';
+          el.focus();
+          return;
+        }
+        next=[...addresses].join('\n');
+      } else if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
         alert.textContent='次数须为正整数';
         el.select();
         return;
-      }
+      } else next=Number(value);
       busy=true;
       form.querySelectorAll('button').forEach(btn=>btn.disabled=true);
       try {
@@ -402,11 +439,12 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
           if (!user || !admin(user)) return {kick:invalidSession(user)};
           if (dictionaryValue(data,item)!==previous) return {stale:true};
           data.dictionary ??= {};
-          data.dictionary[item.key]=Number(value);
+          data.dictionary[item.key]=next;
           return {write:true};
         });
         if (result.kick) return loginView(result.kick);
         modal.close();
+        if (banned(state)) return loginView();
         if (current()==='dictionary') renderDictionary();
         showToast(result.stale?'字典值已变更，请重新编辑':'字典值已保存');
       } catch {
@@ -418,7 +456,8 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       }
     };
     modal.showModal();
-    el.select();
+    if (item.addresses) el.focus();
+    else el.select();
   }
   function renderUsers() {
     const actor = me();
@@ -651,6 +690,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       if (!panel.querySelector('.pay-denied')) loginView();
       return;
     }
+    if (panel.querySelector('.pay-denied')) return loginView('','',true);
     if (session) {
       if (!me()) return loginView(invalidSession(find(state,session.id)),find(old,session.id)?.phone);
       updateApp();

@@ -57,6 +57,8 @@
 .pay-dict-control { display:flex; align-items:center; gap:10px; }
 .pay-dict-control span { flex:none; }
 .pay-dict-form .pay-info { grid-template-columns:2fr 1fr; }
+.pay-dict-form .pay-ip-editor { height:126px; min-height:94px; resize:vertical; padding:10px 12px; font:inherit; line-height:1.7; }
+.pay-dictionary .rp-table .pay-ip-values { display:block; max-width:300px; max-height:112px; padding:8px 0; overflow:auto; white-space:pre-line; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 @media(max-width:800px) {
   .pay-dictionary .rp-table { min-width:0; }
   .pay-dictionary .rp-table :is(th,td):nth-child(1),
@@ -64,6 +66,7 @@
   .pay-dictionary .rp-table :is(th,td):nth-child(5) { display:none; }
   .pay-dictionary .rp-table tr :is(th,td) { padding:6px; min-width:0; width:auto; white-space:normal; }
   .pay-dictionary .rp-table tr :is(th,td):nth-child(4) { min-width:60px; }
+  .pay-dictionary .pay-ip-values { max-width:30vw; }
   .pay-dictionary .rp-table tr :is(th,td):last-child { min-width:56px; }
 }
 .pay-error { color:#d64242; font-size:13px; }
