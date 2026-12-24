@@ -7,8 +7,25 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const LOCKED = '账号已锁定，请联系管理员解锁。';
   const DISABLED = '账号已停用，请联系管理员。';
   const IP_BANNED = '当前 IP 已被永久封禁，无法登录。';
-  const defaultLimits = Object.freeze({account:5,ip:5});
-  const limits = data => data.loginLimits || defaultLimits;
+  const entries = [
+    {key:'login_account_failure_limit',name:'账号连续验证失败锁定次数',initial:5,unit:'次',legacy:'account'},
+    {key:'login_ip_failure_limit',name:'IP 连续登录失败封禁次数',initial:5,unit:'次',legacy:'ip'},
+    {key:'login_ip_ban_duration',name:'IP 封禁时长',initial:'永久',unit:'',fixed:true}
+  ];
+  const [accountLimit,ipLimit] = entries;
+  function dictionaryValue(data,item) {
+    if (item.fixed) return item.initial;
+    return data.dictionary?.[item.key] ?? data.loginLimits?.[item.legacy] ?? item.initial;
+  }
+  // Carry over both settings from earlier versions of the local prototype.
+  function migrateLimits(data) {
+    if (!data.loginLimits) return;
+    data.dictionary ??= {};
+    for (const item of entries) {
+      if (!item.fixed) data.dictionary[item.key] = dictionaryValue(data,item);
+    }
+    delete data.loginLimits;
+  }
   const OFFLINE = '验证服务暂时不可用，请稍后重试。';
   const EXPIRED = '二维码已过期，请点击刷新';
   const DB = 'payment-prototype-auth-v1', DEMO_PASSWORD = 'Pay-Demo-2026';
@@ -133,7 +150,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     data.ipLimits ??= {};
     const entry = data.ipLimits[sourceIp] ??= {failures:0};
     entry.failures++;
-    if (entry.failures < limits(data).ip) return {...result,write:true};
+    if (entry.failures < dictionaryValue(data,ipLimit)) return {...result,write:true};
     entry.bannedAt = timestamp();
     log(data,null,{name:sourceIp},'IP 永久封禁');
     return {kick:IP_BANNED,write:true};
@@ -163,7 +180,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     const recent = await Promise.all(Array.from({length:20},(_,i)=>totp(key,step-1-i)));
     if (recent.includes(code)) return error('动态验证码已过期，请重新输入','otp');
     user.errors++;
-    if (user.errors < limits(data).account) return error('动态验证码错误','otp',true);
+    if (user.errors < dictionaryValue(data,accountLimit)) return error('动态验证码错误','otp',true);
     user.locked = true;
     user.version++;
     revoke(user);
@@ -187,7 +204,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     if (user.locked) return error(LOCKED);
     if (!user.key) return issue(user);
     const result = await verify(data,user,user.key,f.otp);
-    if (result) return result.kick ? result : error(INVALID,null,result.write);
+    if (result) return error(result.kick || INVALID,null,result.write);
     return {write:true,signin:user.id};
   }
   async function bind(data,f,step) {
@@ -322,44 +339,60 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const blank = '<span class="pay-muted">—</span>';
 
   let filter = {phone:'',name:''}, pageNum = 1, pageSize = 10;
-  function renderSecurity(editing=false) {
-    const actor=me();
+  function renderDictionary() {
+    const actor = me();
     if (!actor) return;
-    const canEdit=admin(actor);
-    const saved=limits(state);
-    const row=(key,label,description)=>`<div class="pay-limit">
-      <div><label for="pay-limit-${key}">${label}</label><p>${description}</p></div>
-      <div class="pay-count">${editing?`<input id="pay-limit-${key}" class="rp-input" inputmode="numeric" name="${key}" value="${saved[key]}" required>`:`<strong>${saved[key]}</strong>`} 次</div></div>`;
-    page.innerHTML=`<div class="rp-heading"><h1>登录安全配置</h1></div>
-      <form class="pay-security" novalidate>
-        ${row('account','账号连续验证失败锁定次数','只计入本人输错 6 位动态验证码的次数。')}
-        ${row('ip','IP 连续登录失败封禁次数','同一 IP 下的账号合并计次，登录成功后清零。')}
-        <div class="pay-limit"><b>IP 封禁时长</b><strong>永久</strong></div>
-        ${failure}
-        ${canEdit?`<div class="pay-limit-actions">${editing?'<button class="rp-btn secondary" type="button" data-cancel-limits>取消</button><button class="rp-btn" type="submit">保存配置</button>':'<button class="rp-btn" type="button" data-edit-limits>编辑配置</button>'}</div>`:''}
-      </form>`;
-    const form=page.querySelector('.pay-security');
-    if (!canEdit) return;
-    if (!editing) {
-      form.querySelector('[data-edit-limits]').onclick=()=>renderSecurity(true);
-      return;
-    }
-    form.querySelector('[name=account]').select();
-    form.querySelector('[data-cancel-limits]').onclick=()=>renderSecurity();
+    const canEdit = admin(actor);
+    const columns = ['分组','字典名称','字典编码','当前值','默认值'];
+    if (canEdit) columns.push('操作');
+    const row = item => {
+      const value = dictionaryValue(state,item);
+      const control = item.fixed ? '<span class="pay-fixed">固定</span>' :
+        `<button type="button" class="rp-link" data-dict-edit="${item.key}">编辑</button>`;
+      return `<tr data-dict-key="${item.key}">
+        <td><span class="pay-tag blue">登录安全</span></td>
+        <td>${item.name}</td><td><code>${item.key}</code></td>
+        <td><strong>${esc(value)}</strong>${item.unit?' '+item.unit:''}</td>
+        <td>${item.initial} ${item.unit}</td>${canEdit?`<td>${control}</td>`:''}
+      </tr>`;
+    };
+    page.innerHTML = `<div class="rp-heading"><h1>字典配置</h1></div>
+      <div class="rp-table-wrap pay-dictionary"><table class="rp-table">
+        <thead><tr>${columns.map(label=>`<th>${label}</th>`).join('')}</tr></thead>
+        <tbody>${entries.map(row).join('')}</tbody>
+      </table></div><div class="rp-footer"><span>共 ${entries.length} 条</span></div>`;
+    page.querySelectorAll('[data-dict-edit]').forEach(button=>{
+      button.onclick=()=>editDictionary(entries.find(item=>item.key===button.dataset.dictEdit));
+    });
+  }
+  function editDictionary(item) {
+    if (!item || item.fixed || busy || !me() || !admin(me())) return;
+    const previous = dictionaryValue(state,item);
+    overlay.innerHTML = `<dialog class="rp-modal pay-dialog" aria-labelledby="pay-dict-title">
+      <header class="rp-modal-head"><h2 id="pay-dict-title">编辑字典项</h2><button type="button" class="rp-close" data-pay="close" aria-label="关闭">×</button></header>
+      <form class="pay-dict-form" novalidate>
+        <div class="rp-modal-body">
+          <div class="pay-info"><div>字典名称<strong>${item.name}</strong></div><div>默认值<strong>${item.initial} ${item.unit}</strong></div></div>
+          ${field('dict-value','字典值',`<div class="pay-dict-control">${input('dict-value','请输入正整数','inputmode="numeric" required',previous)}<span>${item.unit}</span></div>`)}
+          ${failure}
+        </div>
+        <footer class="rp-modal-foot"><button type="button" class="rp-btn secondary" data-pay="close">取消</button><button type="submit" class="rp-btn">保存</button></footer>
+      </form></dialog>`;
+    const modal=overlay.querySelector('dialog');
+    const form=modal.querySelector('form');
+    const el=form.elements.namedItem('dict-value');
+    const alert=form.querySelector('.pay-error');
+    modal.oncancel=e=>{if (busy) e.preventDefault();};
+    modal.onclose=()=>modal.remove();
+    el.oninput=()=>{alert.textContent='';};
     form.onsubmit=async e=>{
       e.preventDefault();
       if (busy) return;
-      const alert=form.querySelector('.pay-error');
-      const next={};
-      for (const key of ['account','ip']) {
-        const el=form.elements.namedItem(key);
-        const value=el.value.trim();
-        if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
-          alert.textContent='次数须为正整数';
-          el.focus();
-          return;
-        }
-        next[key]=Number(value);
+      const value=el.value.trim();
+      if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(Number(value))) {
+        alert.textContent='次数须为正整数';
+        el.select();
+        return;
       }
       busy=true;
       form.querySelectorAll('button').forEach(btn=>btn.disabled=true);
@@ -367,13 +400,15 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
         const result=await update(data=>{
           const user=validSession(data,session);
           if (!user || !admin(user)) return {kick:invalidSession(user)};
-          if (Object.keys(next).some(k=>limits(data)[k]!==saved[k])) return {stale:true};
-          data.loginLimits=next;
+          if (dictionaryValue(data,item)!==previous) return {stale:true};
+          data.dictionary ??= {};
+          data.dictionary[item.key]=Number(value);
           return {write:true};
         });
         if (result.kick) return loginView(result.kick);
-        if (form.isConnected) renderSecurity();
-        showToast(result.stale?'配置已变更，请重新编辑':'登录安全配置已保存');
+        modal.close();
+        if (current()==='dictionary') renderDictionary();
+        showToast(result.stale?'字典值已变更，请重新编辑':'字典值已保存');
       } catch {
         alert.textContent='保存失败，请重试';
         form.querySelectorAll('button').forEach(btn=>btn.disabled=false);
@@ -382,6 +417,8 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
         if (needsSync) {needsSync=false;sync();}
       }
     };
+    modal.showModal();
+    el.select();
   }
   function renderUsers() {
     const actor = me();
@@ -619,8 +656,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       updateApp();
       if (current()==='users' && (old.nextId!==state.nextId || old.users.some(u=>find(state,u.id)?.version!==u.version))) renderUsers();
       if (current()==='logs' && old.logs.length!==state.logs.length) renderLogsAgain();
-      if (current()==='security' && !page.querySelector('[data-cancel-limits]') &&
-          ['account','ip'].some(key=>limits(old)[key]!==limits(state)[key])) renderSecurity();
+      if (current()==='dictionary' && entries.some(item=>dictionaryValue(old,item)!==dictionaryValue(state,item))) renderDictionary();
     }
     if (pending) {
       const u=find(state,pending.id);
@@ -632,9 +668,9 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   function failed(form,result) {
     const {elements,dataset} = form;
     if (dataset.task==='login') {
-      elements.password.value='';
-      elements.otp.value='';
-      elements.password.focus();
+      // Keep the submitted fields in this form only. Never persist a failed login.
+      elements.password.type='password';
+      form.querySelector('[data-pay=eye]').setAttribute('aria-label','显示密码');
     } else if (result.field) {
       if (result.field==='otp') elements.otp.value='';
       elements.namedItem(result.field)?.focus();
@@ -695,7 +731,6 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
     if (!form) return;
     if (e.target.name==='otp') e.target.value=e.target.value.replace(/\D/g,'').slice(0,6);
     if (form.dataset.task==='login' && e.target.name==='phone') {
-      form.elements.password.value=form.elements.otp.value='';
       selected=state.users.find(u=>u.sample && u.phone===e.target.value)?.id;
       tick();
     }
@@ -752,7 +787,11 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       if (demoIps.includes(savedIp)) sourceIp=savedIp;
       db=await openDatabase();
       bus=new BroadcastChannel(DB);
-      await update(()=>null);
+      await update(data=>{
+        if (!data.loginLimits) return;
+        migrateLimits(data);
+        return {write:true};
+      });
       const token=JSON.parse(sessionStorage.getItem(storageKey)||'null');
       if (validSession(state,token)) openApp(token.id);
       else loginView('','',true);
@@ -766,5 +805,5 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
       console.error(err);
     }
   }
-  return {start,renderUsers,renderSecurity,logs:()=>state?.logs||[]};
+  return {start,renderUsers,renderDictionary,logs:()=>state?.logs||[]};
 }

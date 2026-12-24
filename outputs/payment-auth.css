@@ -47,15 +47,25 @@
 .pay-panel [data-code] .rp-field { margin:0; }
 .pay-help { font-size:13px; margin:9px 0 0; color:#718099; }
 .pay-demo-note { margin:14px 0 0; color:#72829a; text-align:center; font-size:12px; }
-.pay-security { max-width:690px; padding:5px 0 24px; }
-.pay-limit { display:flex; align-items:center; justify-content:space-between; padding:23px 0; gap:14px; border-bottom:1px solid #e8edf3; }
-.pay-limit label,.pay-limit b { font-size:14px; font-weight:600; color:#334155; }
-.pay-limit p { margin:5px 0 0; color:#748297; }
-.pay-count { display:flex; align-items:center; gap:8px; flex:none; color:#697b91; }
-.pay-count strong { font-size:17px; font-variant-numeric:tabular-nums; color:#22344d; }
-.pay-count .rp-input { width:80px; text-align:center; }
-.pay-limit-actions { display:flex; gap:10px; margin-top:22px; }
-.pay-security .pay-error { margin-top:12px; }
+.pay-dictionary .rp-table { min-width:770px; }
+.pay-dictionary .rp-table td { height:52px; }
+.pay-dictionary .rp-table th:nth-child(2) { min-width:188px; }
+.pay-dictionary .rp-table th:nth-child(4) { min-width:84px; }
+.pay-dictionary .rp-table code { font:12px ui-monospace,Menlo,monospace; color:#52647a; }
+.pay-dictionary .rp-table strong { font-weight:600; color:#23344f; }
+.pay-dictionary .pay-fixed { color:#738197; padding-inline:6px; }
+.pay-dict-control { display:flex; align-items:center; gap:10px; }
+.pay-dict-control span { flex:none; }
+.pay-dict-form .pay-info { grid-template-columns:2fr 1fr; }
+@media(max-width:800px) {
+  .pay-dictionary .rp-table { min-width:0; }
+  .pay-dictionary .rp-table :is(th,td):nth-child(1),
+  .pay-dictionary .rp-table :is(th,td):nth-child(3),
+  .pay-dictionary .rp-table :is(th,td):nth-child(5) { display:none; }
+  .pay-dictionary .rp-table tr :is(th,td) { padding:6px; min-width:0; width:auto; white-space:normal; }
+  .pay-dictionary .rp-table tr :is(th,td):nth-child(4) { min-width:60px; }
+  .pay-dictionary .rp-table tr :is(th,td):last-child { min-width:56px; }
+}
 .pay-error { color:#d64242; font-size:13px; }
 .pay-error:empty { display:none; }
 .pay-panel .pay-error { margin-top:10px; }
