@@ -367,7 +367,7 @@ function createPaymentAuth({root, page, overlay, seed, isOnDuty, escapeHtml: esc
   const input = (name,placeholder,attrs='',value='')=>`<input class="rp-input" id="pay-${name}" name="${name}" placeholder="${placeholder}" value="${esc(value)}" ${attrs}>`;
   const field = (name,title,control,required=true)=>`<div class="rp-field"><label for="pay-${name}" class="${required?'rp-required':''}">${title}</label>${control}</div>`;
   const password = (name,title,place,login=false)=>field(name,title,`<div class="pay-control">${input(name,place,`type="password" autocomplete="${login||name==='old'?'current-password':'new-password'}"`)}<button type="button" data-pay="eye" aria-label="显示密码">${eye}</button></div>`,!login);
-  const otp = (manage=false)=>`<div data-code>${field('otp',manage?'本人动态验证码':'动态验证码',`<div class="pay-control">${input('otp','请输入6位动态验证码','inputmode="numeric" maxlength="6" autocomplete="one-time-code"')}<button type="button" class="pay-fill" data-pay="fill" hidden>填入演示码</button></div>`,manage)}</div>`;
+  const otp = (manage=false)=>`<div data-code>${field('otp',manage?'操作人身份验证码':'动态验证码',`<div class="pay-control">${input('otp','请输入6位动态验证码','inputmode="numeric" maxlength="6" autocomplete="one-time-code"')}<button type="button" class="pay-fill" data-pay="fill" hidden>填入演示码</button></div>`,manage)}</div>`;
   const status = u=>!enabled(u)?'已停用':u.locked?'已锁定':u.key?'已绑定':'未绑定';
   const blank = '<span class="pay-muted">—</span>';
 
